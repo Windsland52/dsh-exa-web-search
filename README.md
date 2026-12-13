@@ -10,7 +10,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](package.json)
-[![dsh](https://img.shields.io/badge/dsh-0.2.x-4c6)](package.json)
+[![dsh](https://img.shields.io/badge/dsh-0.2.x%20%7C%200.3.x-4c6)](package.json)
 
 把 Exa 接入 DeepSeek Harness 的内置联网搜索：`web_search` 工具照常用，只是搜索结果改由 Exa 提供。**没有额外工具，不改系统提示词。**
 

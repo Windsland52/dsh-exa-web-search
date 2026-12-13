@@ -12,6 +12,7 @@ import {
   inject,
   name,
 } from "../lib/index.js";
+import { ExaSearchProvider } from "../lib/exa-keyed.js";
 
 const MCP_URL = "https://mcp.exa.ai/mcp";
 const DEFAULT_MCP_URL =
@@ -776,6 +777,60 @@ await test("10. available() config checks", async () => {
   apply(ctx, { mode: "keyed" });
   assertEqual(captured[0].available(), false, "apply keyed mode with no env key -> unavailable");
   assertEqual(captured[0].options.mode, "keyed", "apply keyed mode retained");
+});
+
+/* ------------------------------------------------------------------ */
+/* 11. vendored keyed REST provider (lib/exa-keyed.js)                 */
+/* ------------------------------------------------------------------ */
+await test("11a. vendored keyed provider posts to /search and maps highlights to snippet", async () => {
+  const calls = [];
+  installFetch(async (url, init = {}) => {
+    calls.push({ url: String(url), init, body: init.body ? JSON.parse(init.body) : undefined });
+    return new Response(
+      JSON.stringify({
+        results: [
+          { url: "https://a.example", title: "A", publishedDate: "2025-01-01", highlights: ["hi there"] },
+          { url: "https://b.example", highlights: ["   "] },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  });
+  try {
+    const provider = new ExaSearchProvider({ apiKey: "k-123", baseURL: "https://api.exa.ai", searchType: "neural", highlightsPerResult: 2 });
+    assertEqual(provider.available(), true, "available with key");
+    const result = await provider.search({ query: "hello", maxResults: 3 });
+    assertEqual(calls.length, 1, "one fetch");
+    assertEqual(calls[0].url, "https://api.exa.ai/search", "search url");
+    assertEqual(calls[0].init.headers.authorization, "Bearer k-123", "auth header");
+    assertEqual(calls[0].body.query, "hello", "query forwarded");
+    assertEqual(calls[0].body.numResults, 3, "maxResults forwarded as numResults");
+    assertEqual(calls[0].body.type, "neural", "searchType forwarded as type");
+    assertDeepEqual(calls[0].body.contents, { highlights: { highlightsPerUrl: 2 } }, "highlights contents");
+    assertEqual(result.sources.length, 1, "highlight-less entry dropped");
+    assertDeepEqual(
+      result.sources[0],
+      { url: "https://a.example", title: "A", snippet: "hi there", publishedAt: "2025-01-01" },
+      "mapped source (highlight -> snippet, publishedDate -> publishedAt)",
+    );
+  } finally {
+    restoreFetch();
+  }
+});
+
+await test("11b. vendored keyed provider maps non-2xx to WEB_PROVIDER_ERROR", async () => {
+  installFetch(async () =>
+    new Response(JSON.stringify({ error: "invalid api key" }), { status: 401, headers: { "content-type": "application/json" } }),
+  );
+  try {
+    const provider = new ExaSearchProvider({ apiKey: "k", baseURL: "https://api.exa.ai", searchType: "auto", highlightsPerResult: 1 });
+    const { error } = await capture(provider.search({ query: "x" }));
+    assert(error != null, "expected throw");
+    assertEqual(error.code, "WEB_PROVIDER_ERROR", "error code");
+    assertEqual(error.message, "invalid api key", "error message from body");
+  } finally {
+    restoreFetch();
+  }
 });
 
 /* ------------------------------------------------------------------ */

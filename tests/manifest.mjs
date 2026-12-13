@@ -229,32 +229,60 @@ check('6a. declared icon exists, is a supported type and within the size cap', (
 /* ------------------------------------------------------------------ */
 /* 7. engine and peer ranges agree                                     */
 /* ------------------------------------------------------------------ */
+/** All upper bounds `<x.y.z[-pre]` declared in a range, in declared order. */
+function upperBounds(range) {
+  return [...range.matchAll(/<\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map(match => match[1]);
+}
+/** Compare two `x.y.z[-pre]` strings (only the simplistic ordering these ranges need). */
+function compareVersion(a, b) {
+  const parse = (v) => {
+    const [core, pre] = v.split('-');
+    const [major, minor, patch] = core.split('.').map(Number);
+    return { major, minor, patch, pre };
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  for (const key of ['major', 'minor', 'patch']) {
+    if (pa[key] !== pb[key]) return pa[key] - pb[key];
+  }
+  // No prerelease sorts above a prerelease of the same version.
+  if (pa.pre === undefined && pb.pre === undefined) return 0;
+  if (pa.pre === undefined) return 1;
+  if (pb.pre === undefined) return -1;
+  return pa.pre < pb.pre ? -1 : pa.pre > pb.pre ? 1 : 0;
+}
+/** The greatest upper bound a range declares, or undefined when it is unbounded. */
+function maxCap(range) {
+  const bounds = upperBounds(range);
+  if (bounds.length === 0) return undefined;
+  return bounds.reduce((max, bound) => (compareVersion(bound, max) > 0 ? bound : max));
+}
+
 check('7a. engines.dsh does not claim more than peerDependencies allow', () => {
   const declared = pkg.engines?.dsh;
   assert(typeof declared === 'string', 'engines.dsh is declared');
   const peerWeb = pkg.peerDependencies?.['@deepseek-ai/dsh-web'];
   assert(typeof peerWeb === 'string', 'peerDependencies declares @deepseek-ai/dsh-web');
-  // The two must cap at the same minor line, otherwise the Host can satisfy one
-  // check and fail the other.
-  const capOf = (range) => range.match(/<(0\.\d+\.\d+(?:-[\w.]+)?)/)?.[1];
-  const peerCap = capOf(peerWeb);
+  // The two must reach the same highest upper bound, otherwise the Host can
+  // satisfy one check and fail the other.
+  const peerCap = maxCap(peerWeb);
   assert(peerCap !== undefined, `peer range "${peerWeb}" declares no upper bound`);
-  assertEqual(capOf(declared), peerCap, 'engines.dsh upper bound must match the peer bound');
+  assertEqual(maxCap(declared), peerCap, 'engines.dsh highest upper bound must match the peer bound');
 });
 
-check('7b. prerelease coverage enumerates every 0.2 minor', () => {
+check('7b. prerelease coverage enumerates every supported minor', () => {
   // A single lower bound cannot span a prerelease line: semver only matches a
   // prerelease when some comparator carries a prerelease on the SAME
-  // major.minor.patch. `>=0.2.0-rc.1` therefore excludes 0.2.1-alpha.1 and
-  // 0.2.2-rc.1 — including the version this project develops against. Each
-  // minor that ships prereleases needs its own comparator.
+  // major.minor.patch. Every minor line that ships prereleases needs its own
+  // comparator — otherwise a version this project develops against silently
+  // fails to satisfy the range.
   const peerWeb = pkg.peerDependencies?.['@deepseek-ai/dsh-web'] ?? '';
-  for (const minor of ['0.2.0', '0.2.1', '0.2.2']) {
+  for (const minor of ['0.2.0', '0.2.1', '0.2.2', '0.3.0']) {
     assert(new RegExp(`>=${minor.replaceAll('.', '\\.')}-`).test(peerWeb),
       `peer range must carry a comparator for the ${minor} prerelease line: ${peerWeb}`);
   }
-  // and it must still exclude the next minor
-  assert(/<0\.3\.0/.test(peerWeb), `peer range must exclude 0.3: ${peerWeb}`);
+  // and it must still exclude the next major line after the supported one
+  assert(/<0\.4\.0/.test(peerWeb), `peer range must exclude 0.4: ${peerWeb}`);
 });
 
 /* ------------------------------------------------------------------ */

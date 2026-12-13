@@ -9,6 +9,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- **dsh 0.3.x support.** `engines.dsh` and the peer ranges now also cover
+  `>=0.3.0-rc.1 <0.4.0-0`; 0.2.x remains supported, so one build runs on both the 0.2 and 0.3
+  lines.
+- **A bundled keyed Exa REST provider.** The package no longer depends on
+  `@deepseek-ai/dsh-web-search-exa` (which pins its `dsh-web` / `dsh-launch-environment` peers to
+  exact releases, blocking any newer dsh line until upstream republishes). Its `ExaSearchProvider`
+  (MIT) is vendored into `lib/exa-keyed.js` with byte-for-byte identical behavior.
+
+### Changed
+
+- No behavior change: the anonymous and keyed channels keep the same mapping rules and error codes.
+
 ## [0.1.0] - 2026-11-13
 
 First release.

@@ -1,6 +1,6 @@
 {
   "name": "dsh-exa-web-search",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Exa web search for DeepSeek Harness: uses the official Exa API when a key is available and a keyless public channel otherwise, switching automatically. No extra tools, no system-prompt changes.",
   "repository": {
     "type": "git",
@@ -63,19 +63,18 @@
     "access": "public"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-web-search-exa": "^0.2.2-rc.1",
-    "@deepseek-ai/schemastery": "~3.19.0"
+    "@deepseek-ai/schemastery": "~3.20.0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-launch-environment": ">=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0",
-    "@deepseek-ai/dsh-web": ">=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0"
+    "@deepseek-ai/dsh-launch-environment": ">=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0",
+    "@deepseek-ai/dsh-web": ">=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-launch-environment": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-web": "0.2.2-rc.1"
+    "@deepseek-ai/dsh-launch-environment": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-web": "0.3.0-rc.1"
   },
   "engines": {
     "node": ">=22.19.0",
-    "dsh": ">=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0"
+    "dsh": ">=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
   }
 }

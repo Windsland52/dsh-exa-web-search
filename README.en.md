@@ -10,7 +10,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](package.json)
-[![dsh](https://img.shields.io/badge/dsh-0.2.x-4c6)](package.json)
+[![dsh](https://img.shields.io/badge/dsh-0.2.x%20%7C%200.3.x-4c6)](package.json)
 
 Wires Exa into DeepSeek Harness's built-in web search: keep using the `web_search` tool as usual, but the results now come from Exa. **No extra tools, no system-prompt changes.**
 

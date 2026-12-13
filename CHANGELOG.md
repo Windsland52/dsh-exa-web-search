@@ -9,6 +9,20 @@
 
 ## [未发布]
 
+## [0.2.0] - 2026-12-13
+
+### 新增
+
+- **支持 dsh 0.3.x。** `engines.dsh` 与 peer 范围新增 `>=0.3.0-rc.1 <0.4.0-0`；0.2.x 仍然兼容，同一份
+  代码可运行在 0.2 / 0.3 两条线上。
+- **内置带 Key 的 Exa REST 实现。** 不再依赖 `@deepseek-ai/dsh-web-search-exa`（它把 `dsh-web` /
+  `dsh-launch-environment` 的 peer 锁死在精确版本，上游不跟进会让整条新 dsh 线无法安装）。现在把它的
+  `ExaSearchProvider`（MIT）vendor 进 `lib/exa-keyed.js`，行为逐字节保持一致。
+
+### 变更
+
+- 行为不变：匿名通道与带 Key 通道的映射规则、错误码均保持原样。
+
 ## [0.1.0] - 2026-11-13
 
 首次发布。
