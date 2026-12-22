@@ -9,6 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
+### Fixed
+
+- Match anonymous JSON-RPC responses by request ID so SSE notifications and unrelated responses do not hide search results.
+- Cancel queued searches immediately and remove their queue entries and abort listeners.
+- Preserve HTTP status codes on the keyed channel and classify only HTTP 401 as invalid credentials instead of guessing from error messages.
+- Release unsuccessful anonymous response bodies before retrying, falling back, or reporting errors.
+- Remove the `knownBug` test exemption so every test failure blocks CI and publishing; add seven regression tests.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
