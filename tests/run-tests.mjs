@@ -339,9 +339,11 @@ await test("2b. legacy fallback on empty advanced results", async () => {
 /* ------------------------------------------------------------------ */
 /* 3. 429 retry                                                        */
 /* ------------------------------------------------------------------ */
-await test("3a. 429 then 200 -> exactly 2 calls after ~1s", async () => {
+await test("3a. 429 body is cancelled before retrying after ~1s", async () => {
+  let cancelled = false;
   const fetchMock = recorder(async (call, index) => {
-    if (index === 0) return new Response("rate limited", { status: 429 });
+    if (index === 0) return new Response(new ReadableStream({ cancel() { cancelled = true; } }), { status: 429 });
+    assert(cancelled, "429 body cancelled before retry");
     return sseResponse(advancedEnvelope([{ url: "https://ok.example", highlights: ["ok"] }]));
   });
   installFetch(fetchMock);
@@ -358,14 +360,52 @@ await test("3a. 429 then 200 -> exactly 2 calls after ~1s", async () => {
   }
 });
 
-await test("3b. 429 twice -> ExaRateLimitError WEB_RATE_LIMITED", async () => {
-  const fetchMock = recorder(async () => new Response("rate limited", { status: 429 }));
+await test("3b. both 429 bodies are cancelled before WEB_RATE_LIMITED", async () => {
+  let cancelled = 0;
+  const fetchMock = recorder(async () => new Response(new ReadableStream({ cancel() { cancelled += 1; } }), { status: 429 }));
   installFetch(fetchMock);
   try {
     const { error } = await capture(makeProvider().search({ query: "retry twice" }));
     assert(error instanceof ExaRateLimitError, `error is ExaRateLimitError, got ${error?.constructor?.name}: ${error?.message}`);
     assertEqual(error.code, "WEB_RATE_LIMITED", "error code");
     assertEqual(fetchMock.calls.length, 2, "fetch call count (one retry only)");
+    assertEqual(cancelled, 2, "both 429 bodies cancelled");
+  } finally {
+    restoreFetch();
+  }
+});
+
+await test("3c. HTTP error bodies are cancelled before fallback and rejection", async () => {
+  let cancelled = 0;
+  const fetchMock = recorder(async (call, index) => {
+    assertEqual(cancelled, index, "previous body cancelled before fallback");
+    return new Response(new ReadableStream({ cancel() { cancelled += 1; } }), { status: 503 });
+  });
+  installFetch(fetchMock);
+  try {
+    const { error } = await capture(makeProvider().search({ query: "HTTP failure" }));
+    assertEqual(error?.code, "WEB_PROVIDER_ERROR", "HTTP failure code");
+    assert(error.message.includes("503"), "HTTP status preserved");
+    assertEqual(fetchMock.calls.length, 2, "advanced and legacy attempted");
+    assertEqual(cancelled, 2, "both bodies cancelled");
+  } finally {
+    restoreFetch();
+  }
+});
+
+await test("3d. body cancellation failures do not mask HTTP errors", async () => {
+  let cancelled = 0;
+  installFetch(async () => new Response(new ReadableStream({
+    cancel() {
+      cancelled += 1;
+      throw new Error("cancel failed");
+    },
+  }), { status: 503 }));
+  try {
+    const { error } = await capture(makeProvider().search({ query: "cancel failure" }));
+    assertEqual(error?.code, "WEB_PROVIDER_ERROR", "HTTP failure code");
+    assert(error.message.includes("503"), "original HTTP error survives");
+    assertEqual(cancelled, 2, "both cancellations attempted");
   } finally {
     restoreFetch();
   }
