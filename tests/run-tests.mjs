@@ -108,10 +108,9 @@ function makeProvider(overrides = {}, keyed = stubKeyed({ available: false })) {
   );
 }
 
-function sseResponse(payload, status = 200) {
-  const text = `event: message\ndata: ${JSON.stringify(payload)}\n\n`;
+function sseResponse(payload, id) {
+  const text = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id, ...payload })}\n\n`;
   return new Response(text, {
-    status,
     headers: { "content-type": "text/event-stream" },
   });
 }
@@ -219,6 +218,7 @@ await test("1. anonymous advanced success: SSE envelope -> normalized sources", 
         },
         { title: "No URL", highlights: ["orphan"] },
       ]),
+      call.body.id,
     );
   });
   installFetch(fetchMock);
@@ -258,6 +258,75 @@ await test("1. anonymous advanced success: SSE envelope -> normalized sources", 
   }
 });
 
+await test("1b. SSE skips notifications, heartbeats and unrelated responses", async () => {
+  const fetchMock = recorder(async (call) => {
+    const event = (payload) => `event: message\r\n${JSON.stringify(payload, null, 2).split("\n").map(line => `data: ${line}`).join("\r\n")}\r\n\r\n`;
+    const text = ": keepalive\r\n\r\ndata: ping\r\n\r\n"
+      + event({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "searching" } })
+      + event({ jsonrpc: "2.0", id: call.body.id + 1, error: { code: -32603, message: "unrelated failure" } })
+      + event({ jsonrpc: "2.0", id: call.body.id, ...advancedEnvelope([{ url: "https://ok.example", highlights: ["matched"] }]) });
+    return new Response(text, { headers: { "content-type": "text/event-stream" } });
+  });
+  installFetch(fetchMock);
+  try {
+    const result = await makeProvider().search({ query: "SSE notifications" });
+    assertEqual(result.sources[0]?.summary, "matched", "matching response parsed");
+    assertEqual(fetchMock.calls.length, 1, "no unnecessary legacy fallback");
+  } finally {
+    restoreFetch();
+  }
+});
+
+await test("1c. plain JSON responses match the request id", async () => {
+  const fetchMock = recorder(async (call) => Response.json({
+    jsonrpc: "2.0",
+    id: call.body.id,
+    ...advancedEnvelope([{ url: "https://ok.example", highlights: ["plain JSON"] }]),
+  }));
+  installFetch(fetchMock);
+  try {
+    const result = await makeProvider().search({ query: "JSON response" });
+    assertEqual(result.sources[0]?.summary, "plain JSON", "JSON result parsed");
+    assertEqual(fetchMock.calls.length, 1, "one request");
+  } finally {
+    restoreFetch();
+  }
+});
+
+await test("1d. responses with absent or mismatched ids are rejected", async () => {
+  try {
+    for (const idFor of [() => undefined, () => null, id => id + 1, id => String(id)]) {
+      const fetchMock = recorder(async (call) => sseResponse(
+        advancedEnvelope([{ url: "https://wrong.example", highlights: ["wrong response"] }]),
+        idFor(call.body.id),
+      ));
+      installFetch(fetchMock);
+      const { error } = await capture(makeProvider().search({ query: "invalid response id" }));
+      assertEqual(error?.code, "WEB_PROVIDER_ERROR", "no matching response is a provider error");
+      assertEqual(fetchMock.calls.length, 2, "both tools tried");
+    }
+  } finally {
+    restoreFetch();
+  }
+});
+
+await test("1e. legacy SSE results survive preceding notifications", async () => {
+  const fetchMock = recorder(async (call, index) => {
+    if (index === 0) return sseResponse({ error: { code: -32601, message: "unknown tool" } }, call.body.id);
+    const notification = { jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "searching" } };
+    const payload = { jsonrpc: "2.0", id: call.body.id, ...legacyEnvelope("Title: Legacy\nURL: https://ok.example\nHighlights:\n- legacy result") };
+    return new Response(`data: ${JSON.stringify(notification)}\n\ndata: ${JSON.stringify(payload)}\n\n`, { headers: { "content-type": "text/event-stream" } });
+  });
+  installFetch(fetchMock);
+  try {
+    const result = await makeProvider().search({ query: "legacy notifications" });
+    assertEqual(result.sources[0]?.summary, "legacy result", "legacy result parsed");
+    assertEqual(fetchMock.calls.length, 2, "advanced and legacy called");
+  } finally {
+    restoreFetch();
+  }
+});
+
 /* ------------------------------------------------------------------ */
 /* 2. legacy fallback                                                  */
 /* ------------------------------------------------------------------ */
@@ -286,10 +355,10 @@ await test("2a. legacy fallback on malformed advanced payload", async () => {
     if (index === 0) {
       return sseResponse({
         result: { content: [{ type: "text", text: "this is not json" }] },
-      });
+      }, call.body.id);
     }
     assertEqual(call.body.params.name, "web_search_exa", "second call uses legacy tool");
-    return sseResponse(legacyEnvelope(LEGACY_TEXT));
+    return sseResponse(legacyEnvelope(LEGACY_TEXT), call.body.id);
   });
   installFetch(fetchMock);
   try {
@@ -319,9 +388,9 @@ await test("2a. legacy fallback on malformed advanced payload", async () => {
 
 await test("2b. legacy fallback on empty advanced results", async () => {
   const fetchMock = recorder(async (call, index) => {
-    if (index === 0) return sseResponse(advancedEnvelope([]));
+    if (index === 0) return sseResponse(advancedEnvelope([]), call.body.id);
     assertEqual(call.body.params.name, "web_search_exa", "fallback tool name");
-    return sseResponse(legacyEnvelope("Title: Only\nURL: https://only.example\nHighlights:\n- only highlight"));
+    return sseResponse(legacyEnvelope("Title: Only\nURL: https://only.example\nHighlights:\n- only highlight"), call.body.id);
   });
   installFetch(fetchMock);
   try {
@@ -346,7 +415,7 @@ await test("3a. 429 body is cancelled before retrying after ~1s", async () => {
   const fetchMock = recorder(async (call, index) => {
     if (index === 0) return new Response(new ReadableStream({ cancel() { cancelled = true; } }), { status: 429 });
     assert(cancelled, "429 body cancelled before retry");
-    return sseResponse(advancedEnvelope([{ url: "https://ok.example", highlights: ["ok"] }]));
+    return sseResponse(advancedEnvelope([{ url: "https://ok.example", highlights: ["ok"] }]), call.body.id);
   });
   installFetch(fetchMock);
   try {
@@ -420,7 +489,7 @@ await test("4a. oversized advanced body -> bounded read then legacy fallback", a
   const advancedStats = { reads: 0, cancelled: false };
   const fetchMock = recorder(async (call, index) => {
     if (index === 0) return streamResponse(advancedStats);
-    return sseResponse(legacyEnvelope("Title: Small\nURL: https://small.example\nHighlights:\n- small highlight"));
+    return sseResponse(legacyEnvelope("Title: Small\nURL: https://small.example\nHighlights:\n- small highlight"), call.body.id);
   });
   installFetch(fetchMock);
   try {
@@ -479,7 +548,7 @@ await test("5a. pre-aborted signal -> WEB_ABORTED with no fetch", async () => {
   let fetchCount = 0;
   installFetch(async () => {
     fetchCount += 1;
-    return sseResponse(advancedEnvelope([]));
+    throw new Error("fetch must not be called");
   });
   try {
     const controller = new AbortController();
@@ -527,7 +596,7 @@ await test(
     installFetch(async (url, init) => {
       const body = JSON.parse(init.body);
       if (body.params.name === "web_search_advanced_exa") {
-        return sseResponse(advancedEnvelope([]));
+        return sseResponse(advancedEnvelope([]), body.id);
       }
       legacyStarted = true;
       return await new Promise((resolve, reject) => {
@@ -561,7 +630,7 @@ await test("5d. queued and pre-aborted searches cancel while both permits are oc
   const gate = Promise.withResolvers();
   const fetchMock = recorder(async (call) => {
     await gate.promise;
-    return sseResponse(advancedEnvelope([{ url: "https://ok.example", highlights: [call.body.params.arguments.query] }]));
+    return sseResponse(advancedEnvelope([{ url: "https://ok.example", highlights: [call.body.params.arguments.query] }]), call.body.id);
   });
   installFetch(fetchMock);
   const provider = makeProvider();
@@ -610,7 +679,7 @@ await test("6. limiter caps 5 concurrent anonymous searches at 2", async () => {
     await delay(40);
     inFlight -= 1;
     const query = call.body.params.arguments.query;
-    return sseResponse(advancedEnvelope([{ url: `https://example.test/${query}`, highlights: ["h"] }]));
+    return sseResponse(advancedEnvelope([{ url: `https://example.test/${query}`, highlights: ["h"] }]), call.body.id);
   });
   installFetch(fetchMock);
   try {
@@ -639,7 +708,7 @@ await test("7. 4-query fan-out serializes without deadlock", async () => {
     await delay(25);
     inFlight -= 1;
     const query = call.body.params.arguments.query;
-    return sseResponse(advancedEnvelope([{ url: `https://fanout.test/${encodeURIComponent(query)}`, highlights: [query] }]));
+    return sseResponse(advancedEnvelope([{ url: `https://fanout.test/${encodeURIComponent(query)}`, highlights: [query] }]), call.body.id);
   });
   installFetch(fetchMock);
   try {
@@ -756,7 +825,7 @@ await test("9a. keyed available() true -> search delegates, no anonymous fetch",
   let fetchCount = 0;
   installFetch(async () => {
     fetchCount += 1;
-    return sseResponse(advancedEnvelope([]));
+    throw new Error("fetch must not be called");
   });
   try {
     let delegated = 0;
@@ -780,9 +849,9 @@ await test("9a. keyed available() true -> search delegates, no anonymous fetch",
 
 await test("9b. keyed available() false -> anonymous path", async () => {
   let fetchCount = 0;
-  installFetch(async () => {
+  installFetch(async (url, init) => {
     fetchCount += 1;
-    return sseResponse(advancedEnvelope([{ url: "https://anon.example", highlights: ["anon"] }]));
+    return sseResponse(advancedEnvelope([{ url: "https://anon.example", highlights: ["anon"] }]), JSON.parse(init.body).id);
   });
   try {
     const result = await makeProvider({ mode: "auto" }, stubKeyed({ available: false })).search({ query: "anon query" });
