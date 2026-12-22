@@ -13,6 +13,8 @@ import {
   name,
 } from "../lib/index.js";
 import { ExaSearchProvider } from "../lib/exa-keyed.js";
+import { getEventListeners } from "node:events";
+import { setImmediate as nextTurn } from "node:timers/promises";
 
 const MCP_URL = "https://mcp.exa.ai/mcp";
 const DEFAULT_MCP_URL =
@@ -554,6 +556,47 @@ await test(
     }
   },
 );
+
+await test("5d. queued and pre-aborted searches cancel while both permits are occupied", async () => {
+  const gate = Promise.withResolvers();
+  const fetchMock = recorder(async (call) => {
+    await gate.promise;
+    return sseResponse(advancedEnvelope([{ url: "https://ok.example", highlights: [call.body.params.arguments.query] }]));
+  });
+  installFetch(fetchMock);
+  const provider = makeProvider();
+  const first = capture(provider.search({ query: "first" }));
+  const second = capture(provider.search({ query: "second" }));
+  const controller = new AbortController();
+  let queuedOutcome;
+  const queued = capture(provider.search({ query: "cancelled" }, controller.signal)).then(outcome => { queuedOutcome = outcome; });
+  const preAborted = new AbortController();
+  preAborted.abort("already stopped");
+  let preAbortedOutcome;
+  const stopped = capture(provider.search({ query: "pre-aborted" }, preAborted.signal)).then(outcome => { preAbortedOutcome = outcome; });
+  const survivorController = new AbortController();
+  const survivor = capture(provider.search({ query: "survivor" }, survivorController.signal));
+  try {
+    assertEqual(fetchMock.calls.length, 2, "both permits occupied");
+    assertEqual(getEventListeners(controller.signal, "abort").length, 1, "queued abort listener installed");
+    controller.abort("queued cancellation");
+    await nextTurn();
+    assertEqual(queuedOutcome?.error?.code, "WEB_ABORTED", "queued request rejects before permits are released");
+    assertEqual(queuedOutcome.error.cause, "queued cancellation", "abort reason preserved");
+    assertEqual(preAbortedOutcome?.error?.code, "WEB_ABORTED", "pre-aborted request never queues");
+    assertEqual(fetchMock.calls.length, 2, "cancelled requests never fetch");
+    assertEqual(getEventListeners(controller.signal, "abort").length, 0, "cancelled listener removed");
+    gate.resolve();
+    const outcomes = await Promise.all([first, second, survivor]);
+    assert(outcomes.every(outcome => outcome.value?.sources.length === 1), "remaining requests finish");
+    assertDeepEqual(fetchMock.calls.map(call => call.body.params.arguments.query), ["first", "second", "survivor"], "live queued request proceeds");
+    assertEqual(getEventListeners(survivorController.signal, "abort").length, 0, "granted waiter listener removed");
+  } finally {
+    gate.resolve();
+    await Promise.all([first, second, queued, stopped, survivor]);
+    restoreFetch();
+  }
+});
 
 /* ------------------------------------------------------------------ */
 /* 6. limiter                                                          */
