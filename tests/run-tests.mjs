@@ -711,16 +711,17 @@ await test("9b. keyed available() false -> anonymous path", async () => {
 });
 
 await test(
-  '9c. keyed error message "Invalid API key" -> INVALID_CREDENTIAL',
+  '9c. keyed HTTP 401 -> INVALID_CREDENTIAL without anonymous fallback',
   async () => {
     let fetchCount = 0;
     installFetch(async () => {
       fetchCount += 1;
-      return sseResponse(advancedEnvelope([]));
+      throw new Error("fetch must not be called");
     });
     try {
-      const credentialError = new Error("Invalid API key");
+      const credentialError = new Error("Access denied");
       credentialError.code = "WEB_PROVIDER_ERROR";
+      credentialError.status = 401;
       const keyed = stubKeyed({
         available: true,
         search: async () => {
@@ -738,16 +739,26 @@ await test(
   },
 );
 
-await test("9d. keyed INVALID_API_KEY / HTTP 401 messages still convert (control)", async () => {
-  installFetch(async () => sseResponse(advancedEnvelope([])));
+await test("9d. keyed credential classification uses HTTP status, not message text", async () => {
+  const keyed = new ExaSearchProvider({ apiKey: "test-key", baseURL: "https://api.exa.ai", searchType: "auto", highlightsPerResult: 1 });
   try {
-    for (const message of ["Exa API error: INVALID_API_KEY", "Exa API error (HTTP 401)"]) {
-      const credentialError = new Error(message);
-      credentialError.code = "WEB_PROVIDER_ERROR";
-      const keyed = stubKeyed({ available: true, search: async () => { throw credentialError; } });
-      const { error } = await capture(makeProvider({ mode: "auto" }, keyed).search({ query: "bad key" }));
-      assertEqual(error?.code, "INVALID_CREDENTIAL", `"${message}" converts`);
-      assertEqual(error?.cause, credentialError, `"${message}" cause preserved`);
+    for (const [status, body, expectedCode] of [
+      [401, JSON.stringify({ error: "Access denied" }), "INVALID_CREDENTIAL"],
+      [401, JSON.stringify({ error: "INVALID_API_KEY" }), "INVALID_CREDENTIAL"],
+      [401, "not JSON", "INVALID_CREDENTIAL"],
+      [500, JSON.stringify({ error: "Upstream failed; request 40123" }), "WEB_PROVIDER_ERROR"],
+      [500, JSON.stringify({ error: "Invalid API key" }), "WEB_PROVIDER_ERROR"],
+      [403, JSON.stringify({ error: "Forbidden" }), "WEB_PROVIDER_ERROR"],
+    ]) {
+      let calls = 0;
+      installFetch(async () => {
+        calls += 1;
+        return new Response(body, { status });
+      });
+      const { error } = await capture(makeProvider({ mode: "auto" }, keyed).search({ query: "credential status" }));
+      assertEqual(error?.code, expectedCode, `HTTP ${status}: ${body}`);
+      assertEqual((error.cause ?? error).status, status, "HTTP status preserved");
+      assertEqual(calls, 1, "no anonymous fallback");
     }
   } finally {
     restoreFetch();
