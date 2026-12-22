@@ -40,14 +40,14 @@ function assertDeepEqual(actual, expected, label) {
   if (a !== b) throw new Error(`${label}: expected ${b}, got ${a}`);
 }
 
-async function test(testName, fn, options = {}) {
+async function test(testName, fn) {
   const start = performance.now();
   try {
     await fn();
     results.push({ name: testName, status: "PASS", ms: performance.now() - start });
     console.log(`PASS  ${testName}`);
   } catch (error) {
-    const status = options.knownBug ? "BUG" : "FAIL";
+    const status = "FAIL";
     results.push({
       name: testName,
       status,
@@ -513,7 +513,6 @@ await test(
       restoreFetch();
     }
   },
-  { knownBug: true },
 );
 
 /* ------------------------------------------------------------------ */
@@ -737,7 +736,6 @@ await test(
       restoreFetch();
     }
   },
-  { knownBug: true },
 );
 
 await test("9d. keyed INVALID_API_KEY / HTTP 401 messages still convert (control)", async () => {
@@ -838,19 +836,14 @@ await test("11b. vendored keyed provider maps non-2xx to WEB_PROVIDER_ERROR", as
 /* ------------------------------------------------------------------ */
 await delay(20);
 const failures = results.filter((r) => r.status === "FAIL");
-const bugs = results.filter((r) => r.status === "BUG");
 const passes = results.filter((r) => r.status === "PASS");
 const totalMs = results.reduce((sum, r) => sum + r.ms, 0);
 
 console.log("\n================ SUMMARY ================");
-console.log(`PASS ${passes.length}   FAIL ${failures.length}   BUG ${bugs.length}   (${results.length} tests, ${(totalMs / 1000).toFixed(1)}s test time)`);
+console.log(`PASS ${passes.length}   FAIL ${failures.length}   (${results.length} tests, ${(totalMs / 1000).toFixed(1)}s test time)`);
 if (failures.length > 0) {
   console.log("\nFAILURES:");
   for (const failure of failures) console.log(`- ${failure.name}: ${failure.detail}`);
-}
-if (bugs.length > 0) {
-  console.log("\nCONFIRMED BUGS (expected contract not met):");
-  for (const bug of bugs) console.log(`- ${bug.name}: ${bug.detail}`);
 }
 console.log("=========================================");
 process.exitCode = failures.length > 0 ? 1 : 0;
