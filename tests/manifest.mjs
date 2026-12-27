@@ -277,12 +277,12 @@ check('7b. prerelease coverage enumerates every supported minor', () => {
   // comparator — otherwise a version this project develops against silently
   // fails to satisfy the range.
   const peerWeb = pkg.peerDependencies?.['@deepseek-ai/dsh-web'] ?? '';
-  for (const minor of ['0.2.0', '0.2.1', '0.2.2', '0.3.0']) {
+  for (const minor of ['0.2.0', '0.2.1', '0.2.2', '0.3.0', '0.4.0']) {
     assert(new RegExp(`>=${minor.replaceAll('.', '\\.')}-`).test(peerWeb),
       `peer range must carry a comparator for the ${minor} prerelease line: ${peerWeb}`);
   }
   // and it must still exclude the next major line after the supported one
-  assert(/<0\.4\.0/.test(peerWeb), `peer range must exclude 0.4: ${peerWeb}`);
+  assert(/<0\.5\.0/.test(peerWeb), `peer range must exclude 0.5: ${peerWeb}`);
 });
 
 /* ------------------------------------------------------------------ */

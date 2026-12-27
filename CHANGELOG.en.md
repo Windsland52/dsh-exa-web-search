@@ -9,6 +9,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+### Added
+
+- **dsh 0.4.x support.** `engines.dsh` and the `dsh-launch-environment` / `dsh-web` peer ranges
+  now also cover `>=0.4.0-rc.1 <0.5.0-0`; 0.2.x and 0.3.x remain supported. Development
+  dependencies align with `0.4.0-rc.1`, and `@deepseek-ai/schemastery` aligns with `~3.21.0`.
+  0.4.0-rc.1 still exports the provider, environment, and settings-page APIs used here, so no
+  runtime code changes are required.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed
